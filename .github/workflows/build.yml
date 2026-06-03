@@ -14,6 +14,11 @@ on:
     tags-ignore:
       - "v*"
   pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   tox:
     runs-on: ubuntu-latest
@@ -55,74 +60,34 @@ jobs:
           tox -e ${{ matrix.environment }}
 
   # Build docker images
-  docker:
+  docker-lint:
     needs: [tox]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-        with:
-          persist-credentials: false
+      - uses: actions/checkout@v6
 
       - name: Docker Lint
         run: make docker-lint
 
-      - name: Install pytoml
-        run: pip3 install pytoml --user
-
-      - name: Download BuildX
-        run: |
-          curl -sSfL https://github.com/docker/buildx/releases/download/v0.3.1/buildx-v0.3.1.linux-amd64 -o buildx
-          mkdir -p ${HOME}/.docker/cli-plugins
-          cp buildx ${HOME}/.docker/cli-plugins/docker-buildx
-          chmod a+x ${HOME}/.docker/cli-plugins/docker-buildx
-
-      - name: Install
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get install -y -qq qemu-user
-          sudo docker run --rm --privileged docker/binfmt:a7996909642ee92942dcd6cff44b9b95f08dad64
-
-      - name: Info
-        run: |
-          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
-          docker info
-          docker buildx version
-
-      - name: Create Builder
-        run: |
-          docker buildx create --name actions
-          docker buildx use actions
-          docker buildx inspect --bootstrap
-
-      - name: Docker Login to Registry (DockerHub)
-        run: echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
-        env:
-          DOCKER_USERNAME: asaharan3
-          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
-        if: github.event_name	== 'push'
-
-      - name: Docker Build [With Push]
-        run: |
-          make debug-docker-vars
-          make docker
-          make docker-inspect
-        env:
-          BUILDX_PUSH: 1
-          BUILDX_ENABLE: 1
-        if: github.event_name == 'push'
-
-      # No Push
-      - name: Docker Build [Skip Push]
-        run: |
-          make debug-docker-vars
-          make docker
-        env:
-          BUILDX_PUSH: 0
-          BUILDX_ENABLE: 1
-        if: github.event_name == 'pull_request'
-
-      - name: Docker Cleanup
-        run: |
-          docker logout || true
-          rm -f ${HOME}/.docker/config.json
-        if: github.event_name	== 'push'
+  docker:
+    needs: [docker-lint]
+    uses: abhi1693/actions/.github/workflows/docker-build-push.yml@master
+    with:
+      runs-on: ubuntu-24.04-arm
+      image: ghcr.io/${{ github.repository }}
+      context: .
+      file: Dockerfile
+      platforms: linux/arm64
+      target: release
+      cache-scope: labels-arm64
+      push: ${{ github.event_name == 'push' }}
+      tags: |
+        type=ref,event=branch
+        type=sha,prefix=sha-
+      labels: |
+        org.opencontainers.image.source=https://github.com/${{ github.repository }}
+        org.opencontainers.image.title=labels
+        org.opencontainers.image.description=CLI app for managing GitHub labels
+        org.opencontainers.image.licenses=MIT
+    secrets:
+      github-token: ${{ secrets.GITHUB_TOKEN }}
