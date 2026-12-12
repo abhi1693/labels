@@ -71,16 +71,16 @@ jobs:
 
   docker:
     needs: [docker-lint]
-    uses: abhi1693/actions/.github/workflows/docker-build-push.yml@master
+    uses: abhi1693/actions/.github/workflows/docker-build-push.yml@v1
     with:
-      runs-on: ubuntu-24.04-arm
+      enable-cache: true
+      matrix: '[{"runner":"ubuntu-24.04-arm","platform":"linux/arm64"}]'
       image: ghcr.io/${{ github.repository }}
       context: .
       file: Dockerfile
-      platforms: linux/arm64
       target: release
       cache-scope: labels-arm64
-      push: ${{ github.event_name == 'push' }}
+      push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       tags: |
         type=ref,event=branch
         type=sha,prefix=sha-
